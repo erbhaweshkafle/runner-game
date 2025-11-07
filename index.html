@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Emoji Dodger</title>
+    <!-- We'll use Tailwind CSS for easy and clean styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Use the Inter font, which is clean and modern */
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        /* Style for the game canvas */
+        canvas {
+            background-color: #1a202c; /* A dark background */
+            border-radius: 0.5rem;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+            display: block;
+            touch-action: none; /* Disables browser gestures like swipe-to-go-back */
+        }
+        /* Custom styles for the game-over screen and buttons */
+        #gameOverScreen {
+            background-color: rgba(0, 0, 0, 0.75);
+            backdrop-filter: blur(8px);
+        }
+    </style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen flex flex-col items-center justify-center p-4">
+
+    <div class="w-full max-w-md mx-auto">
+        <h1 class="text-4xl font-bold text-center mb-4">Emoji Dodger 🏃💨💣</h1>
+        
+        <!-- Score display during the game -->
+        <div id="scoreDisplay" class="text-center text-2xl font-semibold mb-4 text-cyan-400">
+            Score: 0
+        </div>
+
+        <!-- The game container holds the canvas and the game-over screen -->
+        <div class="relative rounded-lg overflow-hidden">
+            <canvas id="gameCanvas"></canvas>
+
+            <!-- Game Over Screen (hidden by default) -->
+            <div id="gameOverScreen" class="absolute inset-0 flex-col items-center justify-center gap-4 hidden">
+                <h2 class="text-5xl font-bold text-red-500">Game Over!</h2>
+                <p class="text-2xl">Final Score: <span id="finalScore" class="font-bold">0</span></p>
+                <button id="restartButton" class="px-6 py-3 bg-cyan-500 text-white font-bold rounded-lg shadow-lg hover:bg-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-300 transition-all transform hover:scale-105">
+                    Play Again
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. Setup ---
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // DOM Elements
+        const scoreDisplay = document.getElementById('scoreDisplay');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const finalScore = document.getElementById('finalScore');
+        const restartButton = document.getElementById('restartButton');
+
+        // Game State Variables
+        let player, obstacles, score, isPlaying, gameSpeed, spawnInterval, frameCount;
+
+        // Player details
+        const playerEmoji = '🏃';
+        const playerSize = 40; // Font size (acts as hitbox)
+
+        // Obstacle details
+        const obstacleEmoji = '💣';
+        const obstacleSize = 30; // Font size (acts as hitbox)
+
+        // --- 2. Canvas & Sizing ---
+
+        function resizeCanvas() {
+            // Set canvas size based on its container, with a max width
+            const container = canvas.parentElement;
+            const size = Math.min(container.clientWidth, 500);
+            
+            canvas.width = size;
+            canvas.height = size * 1.5; // Maintain a 2:3 aspect ratio (e.g., 500x750)
+
+            // Re-center player if game is running
+            if (player) {
+                player.y = canvas.height - 60;
+                // Clamp player x position within new bounds
+                if (player.x < playerSize / 2) player.x = playerSize / 2;
+                if (player.x > canvas.width - playerSize / 2) player.x = canvas.width - playerSize / 2;
+            }
+        }
+
+        // --- 3. Game Logic ---
+
+        function init() {
+            // Set initial game state
+            player = {
+                x: canvas.width / 2,
+                y: canvas.height - 60,
+                size: playerSize
+            };
+            obstacles = [];
+            score = 0;
+            gameSpeed = 3;
+            spawnInterval = 90; // Spawn every 1.5 seconds (90 frames / 60fps)
+            frameCount = 0;
+            isPlaying = true;
+
+            // Hide game over screen
+            gameOverScreen.classList.add('hidden');
+            gameOverScreen.classList.remove('flex');
+            scoreDisplay.textContent = 'Score: 0';
+
+            // Start the game loop
+            gameLoop();
+        }
+
+        function gameLoop() {
+            if (!isPlaying) return; // Stop the loop if game is over
+
+            // --- 1. Update ---
+            updateGame();
+
+            // --- 2. Draw ---
+            drawGame();
+
+            // --- 3. Loop ---
+            requestAnimationFrame(gameLoop);
+        }
+
+        function updateGame() {
+            frameCount++;
+            score++;
+            scoreDisplay.textContent = `Score: ${score}`;
+
+            // Spawn new obstacles
+            if (frameCount % spawnInterval === 0) {
+                spawnObstacle();
+            }
+
+            // Update obstacle positions
+            // Loop backwards to safely remove items
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                const obstacle = obstacles[i];
+                obstacle.y += gameSpeed;
+
+                // Remove obstacle if it's off-screen
+                if (obstacle.y - obstacle.size / 2 > canvas.height) {
+                    obstacles.splice(i, 1);
+                }
+            }
+
+            // Check for collisions
+            checkCollision();
+
+            // Increase difficulty over time
+            if (score % 500 === 0) {
+                gameSpeed += 0.5;
+                spawnInterval = Math.max(30, spawnInterval - 5); // Make spawn rate faster, min 0.5s
+            }
+        }
+
+        function drawGame() {
+            // Clear the canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Set emoji drawing styles
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            // Draw player
+            ctx.font = `${player.size}px Arial`;
+            ctx.fillText(playerEmoji, player.x, player.y);
+
+            // Draw obstacles
+            ctx.font = `${obstacleSize}px Arial`;
+            for (const obstacle of obstacles) {
+                ctx.fillText(obstacle.emoji, obstacle.x, obstacle.y);
+            }
+        }
+
+        function spawnObstacle() {
+            const x = Math.random() * (canvas.width - obstacleSize) + obstacleSize / 2;
+            obstacles.push({
+                x: x,
+                y: -obstacleSize, // Start just above the screen
+                size: obstacleSize,
+                emoji: obstacleEmoji
+            });
+        }
+
+        function checkCollision() {
+            for (const obstacle of obstacles) {
+                // Simple distance-based collision detection (circle collision)
+                const dx = player.x - obstacle.x;
+                const dy = player.y - obstacle.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+
+                // If distance is less than the sum of their radii (half their sizes)
+                if (distance < (player.size / 2) + (obstacle.size / 2)) {
+                    gameOver();
+                    break;
+                }
+            }
+        }
+
+        function gameOver() {
+            isPlaying = false;
+            finalScore.textContent = score;
+            gameOverScreen.classList.remove('hidden');
+            gameOverScreen.classList.add('flex');
+        }
+
+        // --- 4. Controls ---
+
+        function getMousePos(e) {
+            const rect = canvas.getBoundingClientRect();
+            // Handle both mouse and touch events
+            const clientX = e.clientX || e.touches[0].clientX;
+            return clientX - rect.left;
+        }
+
+        function movePlayer(e) {
+            if (!isPlaying) return;
+            
+            let newX = getMousePos(e);
+
+            // Clamp player position to be within the canvas
+            if (newX < player.size / 2) {
+                newX = player.size / 2;
+            }
+            if (newX > canvas.width - player.size / 2) {
+                newX = canvas.width - player.size / 2;
+            }
+            
+            player.x = newX;
+        }
+
+        // --- 5. Event Listeners ---
+
+        // Mouse controls
+        canvas.addEventListener('mousemove', movePlayer);
+        
+        // Touch controls
+        canvas.addEventListener('touchmove', (e) => {
+            e.preventDefault(); // Prevent screen scrolling
+            movePlayer(e);
+        });
+
+        // Restart button
+        restartButton.addEventListener('click', init);
+
+        // Window resize
+        window.addEventListener('resize', resizeCanvas);
+
+        // --- Initial Load ---
+        window.addEventListener('load', () => {
+            resizeCanvas();
+            init();
+        });
+
+    </script>
+</body>
+</html>
